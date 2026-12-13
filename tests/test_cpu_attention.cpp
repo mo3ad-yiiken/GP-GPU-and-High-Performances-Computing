@@ -56,6 +56,20 @@ TEST_CASE(cpu_softmax_rows_sum_to_one_and_are_stable) {
     }
 }
 
+TEST_CASE(cpu_softmax_uniform_row) {
+    // Ligne constante → toutes les probabilités valent 1/N, quelle que soit la constante.
+    // 100 et -200 feraient respectivement déborder et s'annuler un expf() sans soustraction du max.
+    const float constants[] = {0.f, 3.5f, 100.f, -200.f};
+    for (CpuExec exec : {CpuExec::Sequential, CpuExec::OpenMP})
+        for (int n : {1, 7, 32, 33}) {
+            std::vector<float> S(size_t(n) * n);
+            for (int i = 0; i < n; ++i)
+                for (int j = 0; j < n; ++j) S[i * n + j] = constants[i % 4];
+            REQUIRE_OK_OR_SKIP(cpu_softmax_rows(S.data(), dims(n, 4), exec));
+            for (float p : S) CHECK_NEAR(p, 1.0 / n, 1e-6);
+        }
+}
+
 TEST_CASE(cpu_apply_values_matches_manual_product) {
     const int n = 7, d = 4;
     Matrix P(n, n), V(n, d);
