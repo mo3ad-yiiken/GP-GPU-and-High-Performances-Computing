@@ -1,12 +1,4 @@
-// =============================================================================
-//  attention_cpu.cpp — ÉTAPE 1 : baseline CPU
-//
-//  STATUT : cpu_softmax_rows est implémentée ; restent deux fonctions à implémenter
-//           (cpu_compute_scores, cpu_apply_values). Tant qu'elles renvoient
-//           Status::NotImplemented, les tests tests/test_cpu_attention.cpp sont SKIPPED.
-//
-//  Propriétaire suggéré : Étudiant A (voir docs/08_team_workflow.md)
-// =============================================================================
+#
 #include "attention/cpu_attention.h"
 
 #include <math.h>  // expf
@@ -48,45 +40,32 @@ namespace attn {
         return Status::Ok;
     }
 
-// -----------------------------------------------------------------------------
-// Softmax ligne par ligne, EN PLACE (étape 1.2)
-//   Entrée/Sortie : S [N×N] ; après appel S[i][:] est une distribution (somme = 1).
-//   On soustrait le max de la ligne avant expf() : le plus grand exposant vaut alors 0,
-//   donc pas de débordement (expf(x) = Inf en FP32 dès que x > ~88), et la somme est >= 1.
-//   Les lignes sont indépendantes : OpenMP sur i, sans réduction entre threads.
-// -----------------------------------------------------------------------------
-Status cpu_softmax_rows(float* S, const AttentionDims& dims, CpuExec exec) {
-    const std::ptrdiff_t n = dims.seq_len;
+    // -----------------------------------------------------------------------------
+    // -----------------------------------------------------------------------------
+    Status cpu_softmax_rows(float* S, const AttentionDims& dims, CpuExec exec) {
+        const std::ptrdiff_t n = dims.seq_len;
 
-#pragma omp parallel for schedule(static) if (exec == CpuExec::OpenMP)
-    for (std::ptrdiff_t i = 0; i < n; ++i) {
-        float* row = S + i * n;
+    #pragma omp parallel for schedule(static) if (exec == CpuExec::OpenMP)
+        for (std::ptrdiff_t i = 0; i < n; ++i) {
+            float* row = S + i * n;
 
-        float max_val = row[0];
-        for (std::ptrdiff_t j = 1; j < n; ++j) max_val = std::max(max_val, row[j]);
+            float max_val = row[0];
+            for (std::ptrdiff_t j = 1; j < n; ++j) max_val = std::max(max_val, row[j]);
 
-        float sum = 0.0f;
-        for (std::ptrdiff_t j = 0; j < n; ++j) {
-            row[j] = expf(row[j] - max_val);
-            sum += row[j];
+            float sum = 0.0f;
+            for (std::ptrdiff_t j = 0; j < n; ++j) {
+                row[j] = expf(row[j] - max_val);
+                sum += row[j];
+            }
+
+            for (std::ptrdiff_t j = 0; j < n; ++j) row[j] /= sum;
         }
-
-        for (std::ptrdiff_t j = 0; j < n; ++j) row[j] /= sum;
+        (void)exec; 
+        return Status::Ok;
     }
-    (void)exec; 
-    return Status::Ok;
-}
 
     // -----------------------------------------------------------------------------
-    // TODO(ÉTAPE 1.3) — Sortie  O = P × V
-    //   Entrées : P [N×N] (lignes normalisées), V [N×D]
-    //   Sortie  : O [N×D] ;  O[i*D + c] = Σ_{j<N} P[i*N + j] * V[j*D + c]
-    //   Points techniques :
-    //     * Ordre de boucles i → j → c : lit V[j][:] en continu (cache-friendly), à comparer
-    //       avec i → c → j (accès à V avec un pas de D : mauvais pour le cache). À documenter
-    //       dans le rapport (c'est l'analogue CPU de la coalescence GPU).
-    //     * Initialiser O[i][:] à 0 avant d'accumuler.
-    //     * OpenMP : parallel for sur i (chaque thread écrit sa propre ligne de O).
+
     // -----------------------------------------------------------------------------
     Status cpu_apply_values(const float* P, const float* V, float* O,
                             const AttentionDims& dims, CpuExec exec) {
