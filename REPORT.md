@@ -23,10 +23,23 @@ si elle était fausse : expliquer l'écart est la partie intéressante. Les tabl
   | Mémoire partagée par bloc (défaut / opt-in) | |
   | Registres par bloc | |
 
-- Q0.2 Nombre maximal de threads résidents sur tout le GPU en même temps : ...
+- Q0.2 Nombre maximal de threads résidents sur tout le GPU en même temps : La Quadro RTX 6000 possède 72 SM, chacun pouvant accueillir au maximum 1024 threads résidents. Le nombre maximal de threads résidents est donc de 72 × 1024 = 73 728 threads, soit 2304 warps.
 - Q0.3 **Predict** — Sur ce GPU, l'attention à D = 64 est-elle limitée par le calcul ou par la mémoire ? Calculez le
   rapport pic FP32 / bande passante (FLOP/octet) et comparez-le à l'intensité arithmétique de chaque étape
-  (`docs/01_attention_math.md` §1.3). ...
+  (`docs/01_attention_math.md` §1.3). 
+-**Réponse:**Le seuil du modèle Roofline est donné par le rapport entre le pic FP32 et la bande passante mémoire :
+
+I_seuil = 14930 / 624 = 23.93 FLOP/octet.
+
+D'après le modèle de trafic mémoire de la section 1.3, pour D = 64 :
+
+- Scores QKᵀ : I = 32N / (N + 128).
+- Softmax : I = 5N² / (20N²) = 0.25 FLOP/octet.
+- Produit PV : I = 32N / (N + 128).
+
+Pour N = 1024, les deux produits matriciels ont une intensité arithmétique théorique de 28.44 FLOP/octet. Ils sont donc potentiellement compute-bound si la réutilisation des données est optimale. En revanche, le softmax est clairement memory-bound.
+
+Nous prédisons que la version naïve de l'attention sera principalement limitée par les accès à la mémoire globale, notamment à cause de la matérialisation de la matrice intermédiaire de taille N² et du manque de réutilisation des données. Les optimisations par tiling, shared memory et fusion de kernels devraient réduire cette limitation.
 
 ## Partie 1 — CPU baseline (étape 1)
 
