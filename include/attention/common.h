@@ -15,7 +15,7 @@
 
 namespace attn {
 
-// Code de retour de TOUTES les fonctions d'attention (pas d'exceptions côté GPU).
+
 enum class Status {
     Ok = 0,
     NotImplemented,   // squelette : le TODO n'est pas encore réalisé
@@ -28,15 +28,12 @@ enum class Status {
 };
 const char* to_string(Status s);
 
-// Dimensions d'un problème d'attention.
-// Étape actuelle : 1 séquence, 1 tête (heads == batch == 1), FP32, row-major.
-//   Q, K, V, O : matrices [seq_len x head_dim]
-//   S / P      : matrice  [seq_len x seq_len]  (scores puis probabilités)
+
 struct AttentionDims {
     int seq_len = 0;   // N
     int head_dim = 0;  // D
-    int heads = 1;     // réservé : extension multi-head (doit valoir 1)
-    int batch = 1;     // réservé : extension batching   (doit valoir 1)
+    int heads = 1;     // extension multi-head
+    int batch = 1;     // extension batching  
 
     size_t qkv_elems() const { return static_cast<size_t>(seq_len) * head_dim; }
     size_t scores_elems() const { return static_cast<size_t>(seq_len) * seq_len; }

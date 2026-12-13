@@ -1,11 +1,6 @@
-// =============================================================================
-//  Tests de l'ÉTAPE 1 (CPU). STATUT : tests écrits et exécutables ; ils sont SKIP tant que
-//  les TODO de src/cpu/attention_cpu.cpp ne sont pas réalisés (NotImplemented).
-//  Dès qu'une fonction est implémentée, son test devient PASS ou FAIL automatiquement.
-// =============================================================================
+#
 #include <cmath>
 #include <vector>
-
 #include "attention/common.h"
 #include "attention/cpu_attention.h"
 #include "attention/matrix.h"
@@ -15,11 +10,15 @@
 
 using namespace attn;
 
-static AttentionDims dims(int n, int d) { AttentionDims x; x.seq_len = n; x.head_dim = d; return x; }
+static AttentionDims dims(int n, int d) { 
+    AttentionDims x; 
+    x.seq_len = n; 
+    x.head_dim = d; 
+    return x; 
+}
 
-// Tailles : multiples et NON multiples de 8/16/32, cas dégénérés compris.
-static const std::pair<int, int> kSizes[] = {{1, 1}, {1, 8}, {5, 3}, {17, 9}, {32, 32},
-                                             {33, 31}, {63, 64}, {100, 17}, {129, 64}};
+
+static const std::pair<int, int> kSizes[] = {{1, 1}, {1, 8}, {5, 3}, {17, 9}, {32, 32}, {33, 31}, {63, 64}, {100, 17}, {129, 64}};
 
 TEST_CASE(cpu_scores_match_manual_computation) {
     const int n = 6, d = 5;
@@ -35,11 +34,24 @@ TEST_CASE(cpu_scores_match_manual_computation) {
         }
 }
 
+
+TEST_CASE(cpu_scores_zero_inputs_give_zero) {
+    const int n = 5, d = 4;
+    Matrix Q(n, d, 0.f), K(n, d, 0.f);          // Q = K = 0
+    std::vector<float> S(n * n, -999.f);         // valeur sentinelle
+    REQUIRE_OK_OR_SKIP(cpu_compute_scores(Q.data(), K.data(), S.data(), dims(n, d), CpuExec::Sequential));
+    for (float x : S) CHECK(x == 0.f);           // tout S doit valoir 0
+}
+
+
+
+
+
 TEST_CASE(cpu_softmax_rows_sum_to_one_and_are_stable) {
     const int n = 9;
     std::vector<float> S(n * n);
     XorShift32 rng(5);
-    for (float& x : S) x = rng.uniform(-100.f, 100.f);   // scores extrêmes : exp() naïf déborderait
+    for (float& x : S) x = rng.uniform(-100.f, 100.f);   
     std::vector<float> copy = S;
     REQUIRE_OK_OR_SKIP(cpu_softmax_rows(S.data(), dims(n, 4), CpuExec::Sequential));
     for (int i = 0; i < n; ++i) {
