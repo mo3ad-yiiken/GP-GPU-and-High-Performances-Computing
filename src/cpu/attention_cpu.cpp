@@ -1,14 +1,18 @@
 // =============================================================================
 //  attention_cpu.cpp — ÉTAPE 1 : baseline CPU
 //
-//  STATUT : SQUELETTE. Trois fonctions à implémenter (cpu_compute_scores,
-//           cpu_softmax_rows, cpu_apply_values). Tant qu'elles renvoient
+//  STATUT : cpu_softmax_rows est implémentée ; restent deux fonctions à implémenter
+//           (cpu_compute_scores, cpu_apply_values). Tant qu'elles renvoient
 //           Status::NotImplemented, les tests tests/test_cpu_attention.cpp sont SKIPPED.
 //
 //  Propriétaire suggéré : Étudiant A (voir docs/08_team_workflow.md)
 // =============================================================================
 #include "attention/cpu_attention.h"
 
+#include <math.h>  // expf
+
+#include <algorithm>
+#include <cstddef>
 #include <new>
 #include <vector>
 
@@ -44,21 +48,32 @@ Status cpu_compute_scores(const float* Q, const float* K, float* S,
 }
 
 // -----------------------------------------------------------------------------
-// TODO(ÉTAPE 1.2) — Softmax ligne par ligne, EN PLACE
+// Softmax ligne par ligne, EN PLACE (étape 1.2)
 //   Entrée/Sortie : S [N×N] ; après appel S[i][:] est une distribution (somme = 1).
-//   Algorithme stable numériquement, pour chaque ligne i :
-//     1. m = max_j S[i][j]
-//     2. S[i][j] = exp(S[i][j] - m)  et  sum += S[i][j]
-//     3. S[i][j] /= sum
-//   Points techniques :
-//     * Soustraire le max est OBLIGATOIRE (sinon exp() déborde dès que S > ~88 en FP32).
-//     * Une ligne = une itération indépendante → « #pragma omp parallel for » sur i.
-//     * Utiliser expf() (FP32) et non exp() (double) pour rester comparable au GPU.
-//     * Tester avec des scores très grands (±100) : le résultat ne doit contenir ni NaN ni Inf.
+//   On soustrait le max de la ligne avant expf() : le plus grand exposant vaut alors 0,
+//   donc pas de débordement (expf(x) = Inf en FP32 dès que x > ~88), et la somme est >= 1.
+//   Les lignes sont indépendantes : OpenMP sur i, sans réduction entre threads.
 // -----------------------------------------------------------------------------
 Status cpu_softmax_rows(float* S, const AttentionDims& dims, CpuExec exec) {
-    (void)S; (void)dims; (void)exec;
-    return Status::NotImplemented;
+    const std::ptrdiff_t n = dims.seq_len;
+
+#pragma omp parallel for schedule(static) if (exec == CpuExec::OpenMP)
+    for (std::ptrdiff_t i = 0; i < n; ++i) {
+        float* row = S + i * n;
+
+        float max_val = row[0];
+        for (std::ptrdiff_t j = 1; j < n; ++j) max_val = std::max(max_val, row[j]);
+
+        float sum = 0.0f;
+        for (std::ptrdiff_t j = 0; j < n; ++j) {
+            row[j] = expf(row[j] - max_val);
+            sum += row[j];
+        }
+
+        for (std::ptrdiff_t j = 0; j < n; ++j) row[j] /= sum;
+    }
+    (void)exec; 
+    return Status::Ok;
 }
 
 // -----------------------------------------------------------------------------

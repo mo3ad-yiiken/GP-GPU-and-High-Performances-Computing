@@ -33,7 +33,31 @@ si elle était fausse : expliquer l'écart est la partie intéressante. Les tabl
 - Q1.1 Pourquoi soustraire le maximum avant `exp` ? Que donne le test `cpu_softmax_rows_sum_to_one_and_are_stable`
   si on l'oublie ? ...
 - Q1.2 Dans `cpu_apply_values`, comparez les ordres de boucles `i,j,c` et `i,c,j` (temps mesurés, N = 1024). Quel est
-  l'analogue GPU de ce phénomène ? ...
+  l'analogue GPU de ce phénomène ?
+
+  Produit P·V seul, 1 thread, D = 64, g++ 13.3 `-O3`, Intel i7-8650U (WSL2), médiane de 15 répétitions
+  (deux exécutions) :
+
+  | N | `i,j,c` (ms) | `i,c,j` (ms) | rapport |
+  |---|---|---|---|
+  | 256 | 0,9 | 3,8 | ≈ 4 |
+  | 1024 | 13,5 – 14,6 | 65 – 77 | 4,5 – 5,7 |
+  | 2048 | 54 – 56 | 392 – 403 | ≈ 7 |
+
+  Les deux ordres font le même nombre d'opérations ; seul l'accès à V change.
+  - `i,j,c` lit `V[j][:]` en continu : les 16 floats de chaque ligne de cache (64 octets) servent, et la boucle interne
+    se vectorise.
+  - `i,c,j` lit `V[j*D+c]` avec un pas de D floats (256 octets) : chaque lecture touche une autre ligne de cache, dont un
+    seul float sur 16 sert avant de passer à la suivante. À N = 1024, V occupe 256 Kio et ne tient pas dans le cache L1
+    (32 Kio). De plus, la boucle interne est une somme de floats, que g++ ne vectorise pas sans `-ffast-math`.
+
+  Sans vectorisation (`-fno-tree-vectorize`), `i,c,j` reste 2,6 à 3,5 fois plus lent à N = 1024 : l'écart vient donc à la
+  fois de la vectorisation et des accès mémoire.
+
+  L'analogue GPU est la **coalescence** : si les 32 threads d'un warp lisent des adresses voisines, leurs lectures tiennent
+  dans une seule ligne de 128 octets ; avec un pas de D = 64 floats, il faut 32 lignes différentes. Une différence : sur CPU
+  c'est un même thread qui doit lire des adresses consécutives dans le temps, sur GPU ce sont des threads voisins au même
+  instant. C'est ce que corrige `cuda_v2_coalesced` (étape 3).
 - Q1.3 **Predict** — Speedup de `cpu_omp` sur `cpu_seq` avec 4 threads à N = 1024 : ... Mesuré : ... Pourquoi l'écart ?
 - **Checkpoint.** `ctest -R test_cpu_attention` : 7 PASS, 0 FAIL, 0 Skipped.
 
