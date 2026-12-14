@@ -89,8 +89,24 @@ Status cpu_softmax_rows(float* S, const AttentionDims& dims, CpuExec exec) {
 // -----------------------------------------------------------------------------
 Status cpu_apply_values(const float* P, const float* V, float* O,
                         const AttentionDims& dims, CpuExec exec) {
-    (void)P; (void)V; (void)O; (void)dims; (void)exec;
-    return Status::NotImplemented;
+            const std::ptrdiff_t n = dims.seq_len;
+            const std::ptrdiff_t d = dims.head_dim;
+
+            std::fill(O, O + n * d,0.0f);
+
+            #pragma omp parallel for schedule(static) if (exec == CpuExec::OpenMP)
+            for (std::ptrdiff_t i = 0; i < n; ++i) {
+                for (std::ptrdiff_t j = 0; j < n; ++j) {
+                    const float p = P[i * n + j];
+
+                    for (std::ptrdiff_t c = 0; c < d; ++c) {
+                        O[i * d + c] += p * V[j * d + c];
+                    }
+                }
+            }
+
+            (void)exec;
+            return Status::Ok;
 }
 
 // -----------------------------------------------------------------------------

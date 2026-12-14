@@ -73,15 +73,45 @@ TEST_CASE(cpu_softmax_uniform_row) {
 TEST_CASE(cpu_apply_values_matches_manual_product) {
     const int n = 7, d = 4;
     Matrix P(n, n), V(n, d);
-    P.fill_random(21, 0.f, 1.f); V.fill_random(22);
-    std::vector<float> O(n * d, -999.f);
-    REQUIRE_OK_OR_SKIP(cpu_apply_values(P.data(), V.data(), O.data(), dims(n, d), CpuExec::Sequential));
-    for (int i = 0; i < n; ++i)
+    P.fill_random(21, 0.f, 1.f);
+    V.fill_random(22);
+
+    for (CpuExec exec : {CpuExec::Sequential, CpuExec::OpenMP}) {
+        std::vector<float> O(n * d, -999.f);
+
+        REQUIRE_OK_OR_SKIP(cpu_apply_values(
+            P.data(), V.data(), O.data(), dims(n, d), exec));
+
+        for (int i = 0; i < n; ++i)
+            for (int c = 0; c < d; ++c) {
+                double acc = 0;
+                for (int j = 0; j < n; ++j)
+                    acc += double(P(i, j)) * V(j, c);
+
+                CHECK_NEAR(O[i * d + c], acc, 1e-5);
+            }
+    }
+}
+
+
+TEST_CASE(cpu_single_token_returns_V) {
+    const int n = 1, d = 8;
+
+    Matrix Q(n, d), K(n, d), V(n, d), O(n, d, -999.f);
+
+    Q.fill_random(31);
+    K.fill_random(32);
+    V.fill_random(33);
+
+    for (AttentionFn fn : {attention_cpu_seq, attention_cpu_omp}) {
+        REQUIRE_OK_OR_SKIP(fn(Q.data(), K.data(), V.data(),
+                              O.data(), dims(n, d),
+                              LaunchConfig{}, nullptr));
+
         for (int c = 0; c < d; ++c) {
-            double acc = 0;
-            for (int j = 0; j < n; ++j) acc += double(P(i, j)) * V(j, c);
-            CHECK_NEAR(O[i * d + c], acc, 1e-5);
+            CHECK_NEAR(O(0, c), V(0, c), 1e-6);
         }
+    }
 }
 
 static void check_full_pipeline(AttentionFn fn, const char* label) {
